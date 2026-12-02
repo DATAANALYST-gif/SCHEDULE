@@ -260,9 +260,51 @@
     .toolbar,.add-form{display:none;}
     .brand-card,.overall,.panel,.quad-card,.legend{box-shadow:none;}
   }
+
+  /* ---------- password gate ---------- */
+  body.locked{overflow:hidden;}
+  #loginGate{
+    position:fixed;inset:0;z-index:99999;display:flex;align-items:center;justify-content:center;
+    padding:24px;background:linear-gradient(135deg,#0f172a,#1e293b 55%,#334155);
+  }
+  #loginGate .login-card{
+    width:min(100%,420px);padding:34px;background:#fff;border-radius:20px;
+    box-shadow:0 24px 70px rgba(0,0,0,.3);text-align:center;
+  }
+  #loginGate .login-mark{
+    width:54px;height:54px;margin:0 auto 16px;border-radius:16px;
+    display:grid;place-items:center;background:#fff7ed;color:#ea580c;font-size:25px;
+  }
+  #loginGate h2{margin:0 0 8px;color:#0f172a;font-size:23px;}
+  #loginGate p{margin:0 0 22px;color:#64748b;font-size:13px;line-height:1.5;}
+  #loginGate input{
+    width:100%;padding:13px 14px;border:1px solid #cbd5e1;border-radius:10px;
+    font:inherit;font-size:15px;outline:none;margin-bottom:12px;
+  }
+  #loginGate input:focus{border-color:#f97316;box-shadow:0 0 0 3px rgba(249,115,22,.14);}
+  #loginGate button{
+    width:100%;padding:13px;border:0;border-radius:10px;background:#0f172a;color:#fff;
+    font:inherit;font-weight:800;cursor:pointer;
+  }
+  #loginGate button:hover{background:#ea580c;}
+  #loginError{display:none;margin-top:12px;color:#be123c;font-size:13px;font-weight:700;}
+  #trackerApp[hidden]{display:none!important;}
+
 </style>
 </head>
-<body>
+<body class="locked">
+  <section id="loginGate" aria-label="Tracker password access">
+    <form class="login-card" id="loginForm">
+      <div class="login-mark" aria-hidden="true">🔒</div>
+      <h2>Priority Task Tracker</h2>
+      <p>Enter your password to access the Task Priority Tracker.</p>
+      <input id="trackerPassword" type="password" placeholder="Enter password"
+             aria-label="Password" autocomplete="current-password" required autofocus>
+      <button type="submit">Unlock Tracker</button>
+      <div id="loginError" role="alert">Incorrect password. Please try again.</div>
+    </form>
+  </section>
+  <div id="trackerApp" hidden>
   <div class="container">
 
     <!-- ============ header: title + overall progress ============ -->
@@ -339,8 +381,35 @@
       <span class="item"><span class="sw" style="background:#16a34a"></span>Completed</span>
     </footer>
   </div>
+  </div>
 
 <script>
+(function () {
+  'use strict';
+  // Simple client-side access gate. See the note accompanying this file:
+  // a password embedded in a standalone HTML file is not strong encryption.
+  const ACCESS_PASSWORD = '@MIS.DPT#!';
+  const loginForm = document.getElementById('loginForm');
+  const passwordInput = document.getElementById('trackerPassword');
+  const loginGate = document.getElementById('loginGate');
+  const trackerApp = document.getElementById('trackerApp');
+  const loginError = document.getElementById('loginError');
+
+  loginForm.addEventListener('submit', function (event) {
+    event.preventDefault();
+    if (passwordInput.value === ACCESS_PASSWORD) {
+      loginGate.style.display = 'none';
+      trackerApp.hidden = false;
+      document.body.classList.remove('locked');
+      passwordInput.value = '';
+    } else {
+      loginError.style.display = 'block';
+      passwordInput.value = '';
+      passwordInput.focus();
+    }
+  });
+})();
+
 (function () {
   'use strict';
 
