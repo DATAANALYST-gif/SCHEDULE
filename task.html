@@ -287,7 +287,12 @@
     font:inherit;font-weight:800;cursor:pointer;
   }
   #loginGate button:hover{background:#ea580c;}
+  .remember-row{display:flex;align-items:center;gap:9px;text-align:left;margin:2px 0 16px;color:#475569;font-size:13px;font-weight:700;}
+  .remember-row input{width:16px;height:16px;margin:0;accent-color:#ea580c;}
   #loginError{display:none;margin-top:12px;color:#be123c;font-size:13px;font-weight:700;}
+  .logout-btn{align-self:center;padding:9px 14px;border:1px solid #fecaca;border-radius:10px;background:#fff1f2;color:#be123c;font:inherit;font-size:12px;font-weight:800;cursor:pointer;}
+  .logout-btn:hover{background:#ffe4e6;}
+  .save-indicator{font-size:11px;color:#15803d;font-weight:700;}
   #trackerApp[hidden]{display:none!important;}
 
 </style>
@@ -300,6 +305,7 @@
       <p>Enter your password to access the Task Priority Tracker.</p>
       <input id="trackerPassword" type="password" placeholder="Enter password"
              aria-label="Password" autocomplete="current-password" required autofocus>
+      <label class="remember-row"><input id="rememberMe" type="checkbox"> Remember me on this device</label>
       <button type="submit">Unlock Tracker</button>
       <div id="loginError" role="alert">Incorrect password. Please try again.</div>
     </form>
@@ -320,10 +326,14 @@
       <div class="overall" aria-live="polite">
         <div class="overall-head">
           <span>Overall progress</span>
-          <strong id="overallText">1 / 10 tasks completed</strong>
+          <strong id="overallText">0 / 0 tasks completed</strong>
         </div>
-        <div class="bar"><div class="bar-fill" id="overallBar" style="width:10%"></div></div>
-        <div class="overall-foot"><b id="overallPct">10%</b> of all tasks completed</div>
+        <div class="bar"><div class="bar-fill" id="overallBar" style="width:0%"></div></div>
+        <div class="overall-foot"><b id="overallPct">0%</b> of all tasks completed</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:12px;">
+          <span class="save-indicator" id="saveIndicator" aria-live="polite">✓ Changes save automatically</span>
+          <button type="button" class="logout-btn" id="logoutButton">Log out</button>
+        </div>
       </div>
     </header>
 
@@ -386,27 +396,68 @@
 <script>
 (function () {
   'use strict';
-  // Simple client-side access gate. See the note accompanying this file:
-  // a password embedded in a standalone HTML file is not strong encryption.
+  // This is a client-side access gate, not server-grade authentication.
+  // The password is not stored. Remember Me stores only a local sign-in flag.
   const ACCESS_PASSWORD = '@MIS.DPT#!';
+  const REMEMBER_KEY = 'priorityTrackerRememberedLogin_v1';
   const loginForm = document.getElementById('loginForm');
   const passwordInput = document.getElementById('trackerPassword');
+  const rememberMe = document.getElementById('rememberMe');
   const loginGate = document.getElementById('loginGate');
   const trackerApp = document.getElementById('trackerApp');
   const loginError = document.getElementById('loginError');
+  const logoutButton = document.getElementById('logoutButton');
+
+  function unlockTracker() {
+    loginGate.style.display = 'none';
+    trackerApp.hidden = false;
+    document.body.classList.remove('locked');
+  }
+
+  try {
+    if (localStorage.getItem(REMEMBER_KEY) === 'yes') {
+      rememberMe.checked = true;
+      unlockTracker();
+    }
+  } catch (error) {
+    console.warn('Remember Me is unavailable in this browser.', error);
+  }
 
   loginForm.addEventListener('submit', function (event) {
     event.preventDefault();
     if (passwordInput.value === ACCESS_PASSWORD) {
-      loginGate.style.display = 'none';
-      trackerApp.hidden = false;
-      document.body.classList.remove('locked');
+      try {
+        if (rememberMe.checked) {
+          localStorage.setItem(REMEMBER_KEY, 'yes');
+        } else {
+          localStorage.removeItem(REMEMBER_KEY);
+        }
+      } catch (error) {
+        console.warn('Could not save Remember Me preference.', error);
+      }
+      loginError.style.display = 'none';
       passwordInput.value = '';
+      unlockTracker();
     } else {
       loginError.style.display = 'block';
       passwordInput.value = '';
       passwordInput.focus();
     }
+  });
+
+  logoutButton.addEventListener('click', function () {
+    try {
+      localStorage.removeItem(REMEMBER_KEY);
+    } catch (error) {
+      console.warn('Could not clear remembered login.', error);
+    }
+    rememberMe.checked = false;
+    trackerApp.hidden = true;
+    loginGate.style.display = 'flex';
+    document.body.classList.add('locked');
+    passwordInput.value = '';
+    loginError.style.display = 'none';
+    passwordInput.focus();
   });
 })();
 
@@ -429,13 +480,49 @@
     { key: 'delete',   label: 'Delete',    color: QUADRANTS.delete.color }
   ];
 
-  /* ---------- exact snapshot from the spreadsheet (10 tasks, 1 completed) ---------- */
+  /* ---------- persistent task storage ---------- */
+  const STORAGE_KEY = 'eisenhowerPriorityTrackerTasks_v1';
   const INITIAL_TASKS = [];
+
+  function loadTasks() {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (!saved) return INITIAL_TASKS.map(function (t) { return Object.assign({}, t); });
+      const parsed = JSON.parse(saved);
+      if (!Array.isArray(parsed)) return INITIAL_TASKS.map(function (t) { return Object.assign({}, t); });
+      return parsed.filter(function (t) {
+        return t && typeof t === 'object' && typeof t.title === 'string';
+      }).map(function (t, index) {
+        return {
+          id: Number.isFinite(Number(t.id)) ? Number(t.id) : index + 1,
+          title: t.title,
+          status: ['Not Started', 'In Progress', 'Completed'].includes(t.status) ? t.status : 'Not Started',
+          urgent: Boolean(t.urgent),
+          important: Boolean(t.important),
+          due: typeof t.due === 'string' ? t.due : ''
+        };
+      });
+    } catch (error) {
+      console.error('Could not load saved tasks.', error);
+      return INITIAL_TASKS.map(function (t) { return Object.assign({}, t); });
+    }
+  }
 
   const C = 2 * Math.PI * 52; // donut circumference (r = 52)
 
-  let tasks = INITIAL_TASKS.map(function (t) { return Object.assign({}, t); });
+  let tasks = loadTasks();
   let activeFilter = 'all';
+
+  function saveTasks() {
+    const indicator = document.getElementById('saveIndicator');
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      if (indicator) indicator.textContent = '✓ All changes saved on this device';
+    } catch (error) {
+      console.error('Could not save tasks. Browser storage may be full or disabled.', error);
+      if (indicator) indicator.textContent = '⚠ Save failed — check browser storage';
+    }
+  }
 
   /* ---------- element references ---------- */
   const tbody       = document.getElementById('taskRows');
@@ -574,6 +661,7 @@
     if (!row) return;
     const taskId = Number(row.dataset.id);
     tasks = tasks.filter(function (t) { return t.id !== taskId; });
+    saveTasks();
     renderAll();
   });
 
@@ -593,6 +681,7 @@
       task.important = input.checked;
     }
 
+    saveTasks();
     renderAll();
   });
 
@@ -655,10 +744,14 @@
 
     addForm.reset();
     activeFilter = 'all';
+    saveTasks();
     renderAll();
   });
 
+  // Restore saved records immediately and keep a final safety save on page exit.
   renderAll();
+  saveTasks();
+  window.addEventListener('pagehide', saveTasks);
 })();
 </script>
 </body>
