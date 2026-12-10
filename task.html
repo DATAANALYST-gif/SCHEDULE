@@ -290,7 +290,7 @@ td.center input{width:16px;height:16px;accent-color:var(--orange)}
 <body>
 <div id="loginGate"><form class="login-card" id="loginForm" autocomplete="on">
 <h2>Tracker Access</h2><p>Enter your password.</p>
-<label for="loginUser">Username</label><input id="loginUser" name="username" value="ADMIN" autocomplete="username" readonly>
+<label for="loginUser">Administrator Email</label><input id="loginUser" name="username" type="email" value="PA@PHILMEDLTD.CO.KE" autocomplete="username" readonly>
 <label for="loginPassword">Password</label><input id="loginPassword" name="password" type="password" autocomplete="current-password" required autofocus>
 <button type="submit">Unlock Tracker</button><div id="loginError" role="alert"></div></form></div>
 <div class="container" id="trackerApp" hidden>
@@ -487,7 +487,28 @@ td.center input{width:16px;height:16px;accent-color:var(--orange)}
 
 </div>
 
-<script>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/11.10.0/firebase-app.js";
+import {
+  getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js";
+import {
+  getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp
+} from "https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBUU87yfgtMMzb7dtCP36Ysw4lxBv7fmLQ",
+  authDomain: "philmed-task-tracker.firebaseapp.com",
+  projectId: "philmed-task-tracker",
+  storageBucket: "philmed-task-tracker.firebasestorage.app",
+  messagingSenderId: "765873048254",
+  appId: "1:765873048254:web:dbed7810cca8856a222cef",
+  measurementId: "G-JJMR3KJ7BK"
+};
+const firebaseApp = initializeApp(firebaseConfig);
+const auth = getAuth(firebaseApp);
+const db = getFirestore(firebaseApp);
+
 (function(){
 'use strict';
 
@@ -497,8 +518,6 @@ td.center input{width:16px;height:16px;accent-color:var(--orange)}
 
 const STORAGE_KEY='eisenhower_task_tracker_v1';
 const AUDIT_KEY='eisenhower_task_tracker_audit_v1';
-const SESSION_KEY='eisenhower_task_tracker_session_v1';
-const PASSWORD_SHA256='a4f711b0fd97722262625eac0e135c7ff2281ddb1870dd9a78c63bad0e4760f2';
 const SESSION_IDLE_MS=86400000;
 let auditLog=loadAuditLog();
 let lastActivityAt=Date.now();
@@ -555,22 +574,190 @@ function normalizeTask(t){
 }
 
 function loadAuditLog(){try{const a=JSON.parse(localStorage.getItem(AUDIT_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}}
-function persistAuditLog(){try{localStorage.setItem(AUDIT_KEY,JSON.stringify(auditLog));}catch(e){console.error('Audit log save failed',e);}}
+function persistAuditLog(){try{localStorage.setItem(AUDIT_KEY,JSON.stringify(auditLog));}catch(e){console.error('Audit log save failed',e);}queueCloudSave('audit');}
 function logActivity(type,details){auditLog.push({id:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),timestamp:new Date().toISOString(),type,details:String(details||'')});if(auditLog.length>20000)auditLog=auditLog.slice(-20000);persistAuditLog();renderAuditLog();}
 function renderAuditLog(){const body=$('auditRows');if(!body)return;const term=($('auditSearch')?.value||'').toLowerCase(),type=$('auditType')?.value||'all';const rows=auditLog.slice().reverse().filter(r=>(type==='all'||r.type===type)&&(!term||(r.type+' '+r.details+' '+r.timestamp).toLowerCase().includes(term))).slice(0,1000);$('auditCount').textContent=auditLog.length+' recorded activities · showing '+rows.length;body.innerHTML=rows.length?rows.map(r=>`<tr><td class="due">${new Date(r.timestamp).toLocaleString()}</td><td><strong>${esc(r.type)}</strong></td><td class="audit-detail">${esc(r.details)}</td></tr>`).join(''):'<tr class="empty"><td colspan="3">No matching activity records.</td></tr>';}
-function hashPassword(value){if(!crypto.subtle)return Promise.reject(new Error('Password verification requires a current browser with Web Crypto support.'));return crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)).then(b=>Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join(''));}
-function saveSession(){lastActivityAt=Date.now();localStorage.setItem(SESSION_KEY,JSON.stringify({lastActivity:lastActivityAt}));}
-function validSession(){try{const x=JSON.parse(localStorage.getItem(SESSION_KEY)||'null');return !!x&&Date.now()-Number(x.lastActivity)<SESSION_IDLE_MS;}catch(e){return false;}}
-function lockTracker(message){if($('trackerApp').hidden)return;localStorage.removeItem(SESSION_KEY);$('trackerApp').hidden=true;$('loginGate').style.display='flex';$('loginPassword').value='';$('loginError').textContent=message||'Session locked. Please sign in again.';logActivity('Session Locked',message||'Locked after 24 hours of inactivity.');}
-function initSecurity(){if(validSession()){const x=JSON.parse(localStorage.getItem(SESSION_KEY));lastActivityAt=Number(x.lastActivity)||Date.now();$('loginGate').style.display='none';$('trackerApp').hidden=false;}else{$('trackerApp').hidden=true;}
-$('loginForm').addEventListener('submit',async e=>{e.preventDefault();const field=$('loginPassword');try{if(await hashPassword(field.value)!==PASSWORD_SHA256){$('loginError').textContent='Incorrect password. Try again.';field.select();return;}saveSession();$('loginGate').style.display='none';$('trackerApp').hidden=false;field.value='';logActivity('Login','Successful password authentication.');renderAll();}catch(err){$('loginError').textContent=err.message;}});
-['pointerdown','keydown','mousemove','scroll','touchstart'].forEach(n=>document.addEventListener(n,()=>{if($('trackerApp').hidden)return;if(Date.now()-lastActivityAt>=SESSION_IDLE_MS){lockTracker('Session expired after 24 hours of inactivity.');return;}saveSession();},{passive:true}));
-$('lockButton').addEventListener('click',()=>{logActivity('Logout','User manually locked the tracker.');lockTracker('Tracker locked. Enter your password to continue.');});
-setInterval(()=>{if(!$('trackerApp').hidden&&Date.now()-lastActivityAt>=SESSION_IDLE_MS)lockTracker('Session expired after 24 hours of inactivity.');},60000);
-$('activityButton').addEventListener('click',()=>{$('auditPanel').scrollIntoView({behavior:'smooth'});renderAuditLog();});$('auditSearch').addEventListener('input',renderAuditLog);$('auditType').addEventListener('change',renderAuditLog);
-$('exportAuditCsv').addEventListener('click',()=>{const rows=[['Timestamp','Activity','Details'],...auditLog.map(r=>[r.timestamp,r.type,r.details])];const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');downloadFile(new Blob([csv],{type:'text/csv;charset=utf-8;'}),'tracker-activity-'+localToday()+'.csv');logActivity('Audit Export','Activity log exported as CSV.');});
-$('exportAuditJson').addEventListener('click',()=>{const snap=auditLog.slice();downloadFile(new Blob([JSON.stringify({application:'Eisenhower Matrix Audit Log',version:1,activityLog:snap},null,2)],{type:'application/json'}),'tracker-activity-'+localToday()+'.json');logActivity('Audit Export','Activity log exported as JSON.');});}
+function saveSession(){lastActivityAt=Date.now();}
+function showTracker(){ $('loginGate').style.display='none'; $('trackerApp').hidden=false; }
+function showLogin(message=''){ $('trackerApp').hidden=true; $('loginGate').style.display='flex'; $('loginPassword').value=''; $('loginError').textContent=message; }
 
+let currentUser=null;
+let unsubscribeTasks=null;
+let unsubscribeAudit=null;
+let cloudSaveTimer=null;
+let pendingCloudWrites=new Set();
+let lastCloudTasks='';
+let lastCloudAudit='';
+
+function taskDoc(){return doc(db,'users',currentUser.uid,'trackerData','tasks');}
+function auditDoc(){return doc(db,'users',currentUser.uid,'trackerData','audit');}
+
+async function writeTasksToCloud(){
+ if(!currentUser)return;
+ try{
+  const payload={items:tasks,updatedAt:serverTimestamp()};
+  await setDoc(taskDoc(),payload,{merge:true});
+  lastCloudTasks=JSON.stringify(tasks);
+  setBackupStatus('Cloud sync complete. Changes are available on your other devices.','success');
+ }catch(error){
+  console.error('Cloud task sync failed:',error);
+  setBackupStatus('Cloud sync failed. Your changes remain saved on this device. Check Firebase setup.','error');
+ }
+}
+async function writeAuditToCloud(){
+ if(!currentUser)return;
+ try{
+  await setDoc(auditDoc(),{items:auditLog,updatedAt:serverTimestamp()},{merge:true});
+  lastCloudAudit=JSON.stringify(auditLog);
+ }catch(error){
+  console.error('Cloud activity sync failed:',error);
+  setBackupStatus('Activity log could not sync to the cloud.','error');
+ }
+}
+function queueCloudSave(which='both'){
+ if(!currentUser)return;
+ if(which==='both'){pendingCloudWrites.add('tasks');pendingCloudWrites.add('audit');}
+ else pendingCloudWrites.add(which);
+ clearTimeout(cloudSaveTimer);
+ cloudSaveTimer=setTimeout(()=>{
+  const pending=[...pendingCloudWrites];pendingCloudWrites.clear();
+  if(pending.includes('tasks'))writeTasksToCloud();
+  if(pending.includes('audit'))writeAuditToCloud();
+ },500);
+}
+function applyCloudTasks(items){
+ const incoming=Array.isArray(items)?items.filter(t=>t&&Number(t.id)>0&&t.title).map(normalizeTask):[];
+ const signature=JSON.stringify(incoming);
+ if(signature===lastCloudTasks)return;
+ lastCloudTasks=signature;
+ tasks=incoming;
+ try{localStorage.setItem(STORAGE_KEY,JSON.stringify(tasks));}catch(e){console.warn(e);}
+ renderAll();
+ setBackupStatus('Tasks updated from the cloud.','success');
+}
+function applyCloudAudit(items){
+ const incoming=Array.isArray(items)?items.filter(r=>r&&typeof r.timestamp==='string'&&typeof r.type==='string'&&typeof r.details==='string'): [];
+ const signature=JSON.stringify(incoming);
+ if(signature===lastCloudAudit)return;
+ lastCloudAudit=signature;
+ auditLog=incoming;
+ try{localStorage.setItem(AUDIT_KEY,JSON.stringify(auditLog));}catch(e){console.warn(e);}
+ renderAuditLog();
+}
+async function connectCloudData(user){
+ currentUser=user;
+ if(unsubscribeTasks)unsubscribeTasks();
+ if(unsubscribeAudit)unsubscribeAudit();
+
+ const tRef=taskDoc(), aRef=auditDoc();
+ try{
+  const [tSnap,aSnap]=await Promise.all([getDoc(tRef),getDoc(aRef)]);
+  // First sign-in on this Firebase account: migrate this browser's existing data once.
+  if(!tSnap.exists()){
+   await setDoc(tRef,{items:tasks,updatedAt:serverTimestamp()});
+   lastCloudTasks=JSON.stringify(tasks);
+  }else{
+   const items=tSnap.data().items;
+   tasks=Array.isArray(items)?items.map(normalizeTask):[];
+   lastCloudTasks=JSON.stringify(tasks);
+   localStorage.setItem(STORAGE_KEY,JSON.stringify(tasks));
+  }
+  if(!aSnap.exists()){
+   await setDoc(aRef,{items:auditLog,updatedAt:serverTimestamp()});
+   lastCloudAudit=JSON.stringify(auditLog);
+  }else{
+   const items=aSnap.data().items;
+   auditLog=Array.isArray(items)?items:[];
+   lastCloudAudit=JSON.stringify(auditLog);
+   localStorage.setItem(AUDIT_KEY,JSON.stringify(auditLog));
+  }
+  renderAll();
+  renderAuditLog();
+  showTracker();
+  setBackupStatus('Connected to Firebase. Tasks and activity are synchronised.','success');
+  logActivity('Login','Administrator signed in through Firebase Authentication.');
+
+  unsubscribeTasks=onSnapshot(tRef,snap=>{
+   if(snap.exists())applyCloudTasks(snap.data().items);
+  },err=>{console.error(err);setBackupStatus('Live task sync disconnected. Check your connection.','error');});
+  unsubscribeAudit=onSnapshot(aRef,snap=>{
+   if(snap.exists())applyCloudAudit(snap.data().items);
+  },err=>console.error('Audit listener:',err));
+ }catch(error){
+  console.error('Firebase data connection failed:',error);
+  showLogin('Could not load cloud data. Check Firestore setup and security rules, then try again.');
+ }
+}
+async function lockTracker(message='Tracker locked. Please sign in again.'){
+ if(unsubscribeTasks)unsubscribeTasks();
+ if(unsubscribeAudit)unsubscribeAudit();
+ unsubscribeTasks=null;unsubscribeAudit=null;currentUser=null;
+ try{await signOut(auth);}catch(e){console.warn(e);}
+ showLogin(message);
+}
+function initSecurity(){
+ $('loginForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const field=$('loginPassword');
+  const email=$('loginUser').value.trim();
+  const button=$('loginForm').querySelector('button[type="submit"]');
+  button.disabled=true;button.textContent='Signing in…';
+  try{
+   await signInWithEmailAndPassword(auth,email,field.value);
+   field.value='';
+  }catch(err){
+   console.error(err);
+   const messages={
+    'auth/invalid-credential':'Incorrect email or password. Please try again.',
+    'auth/user-not-found':'The administrator account has not been created in Firebase Authentication yet.',
+    'auth/too-many-requests':'Too many attempts. Please wait and try again.'
+   };
+   $('loginError').textContent=messages[err.code]||('Sign-in failed: '+err.message);
+  }finally{
+   button.disabled=false;button.textContent='Unlock Tracker';
+  }
+ });
+
+ onAuthStateChanged(auth,async user=>{
+  if(user){
+   await connectCloudData(user);
+  }else{
+   currentUser=null;
+   if(unsubscribeTasks)unsubscribeTasks();
+   if(unsubscribeAudit)unsubscribeAudit();
+   unsubscribeTasks=null;unsubscribeAudit=null;
+   showLogin();
+  }
+ });
+
+ ['pointerdown','keydown','mousemove','scroll','touchstart'].forEach(n=>
+  document.addEventListener(n,()=>{
+   if($('trackerApp').hidden)return;
+   if(Date.now()-lastActivityAt>=SESSION_IDLE_MS){lockTracker('Session expired after 24 hours of inactivity.');return;}
+   saveSession();
+  },{passive:true})
+ );
+ $('lockButton').addEventListener('click',()=>lockTracker('Tracker locked. Sign in again to continue.'));
+ setInterval(()=>{
+  if(!$('trackerApp').hidden&&Date.now()-lastActivityAt>=SESSION_IDLE_MS)
+   lockTracker('Session expired after 24 hours of inactivity.');
+ },60000);
+
+ $('activityButton').addEventListener('click',()=>{$('auditPanel').scrollIntoView({behavior:'smooth'});renderAuditLog();});
+ $('auditSearch').addEventListener('input',renderAuditLog);
+ $('auditType').addEventListener('change',renderAuditLog);
+ $('exportAuditCsv').addEventListener('click',()=>{
+  const rows=[['Timestamp','Activity','Details'],...auditLog.map(r=>[r.timestamp,r.type,r.details])];
+  const csv='\uFEFF'+rows.map(row=>row.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  downloadFile(new Blob([csv],{type:'text/csv;charset=utf-8;'}),'tracker-activity-'+localToday()+'.csv');
+  logActivity('Audit Export','Activity log exported as CSV.');
+ });
+ $('exportAuditJson').addEventListener('click',()=>{
+  const snap=auditLog.slice();
+  downloadFile(new Blob([JSON.stringify({application:'Eisenhower Matrix Audit Log',version:1,activityLog:snap},null,2)],{type:'application/json'}),'tracker-activity-'+localToday()+'.json');
+  logActivity('Audit Export','Activity log exported as JSON.');
+ });
+}
 function loadTasks(){
  try{
   const saved=localStorage.getItem(STORAGE_KEY);
@@ -597,7 +784,12 @@ function saveTasks(){
  try{
   localStorage.setItem(STORAGE_KEY,JSON.stringify(tasks));
   logActivity('Automatic Save',tasks.length+' task records saved automatically.');
-  setBackupStatus('All changes saved automatically.','success');
+  if(currentUser){
+   setBackupStatus('Saved on this device. Syncing to Firebase…','success');
+   queueCloudSave('tasks');
+  }else{
+   setBackupStatus('Saved on this device. Sign in to sync with Firebase.','success');
+  }
   return true;
  }catch(error){
   console.error(error);
@@ -1201,11 +1393,7 @@ renderAll();
 renderAuditLog();
 initSecurity();
 
-if(localStorage.getItem(STORAGE_KEY)!==null){
- setBackupStatus('Previously saved tasks restored.','success');
-}else{
- setBackupStatus('Automatic saving enabled.','success');
-}
+setBackupStatus('Sign in to connect and synchronise with Firebase.','success');
 
 })();
 </script>
